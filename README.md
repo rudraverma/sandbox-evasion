@@ -88,33 +88,55 @@ Patches 15 browser APIs at `document_start` in the `MAIN` world (before any page
 
 ---
 
-## Quick Start
+## Quick Start — One-Time Setup
 
 ```powershell
-# 1. Run as Administrator
+# Run as Administrator
 Set-ExecutionPolicy Bypass -Scope Process -Force
 
-# 2. Remove VM artifacts + deploy Chrome EUD extension
+# Step 1: Remove VM artifacts + deploy Chrome EUD extension
 .\eh-sandbox-evasion.ps1
 
-# 3. Install MITM proxy + CA trust + autostart
+# Step 2: Install MITM proxy + CA trust + autostart + Desktop shortcuts
 .\eh-mitm-setup.ps1
 
-# 4. Reboot (required for computer-name change to take effect)
+# Step 3: Reboot (required for computer-name change + autostart to take effect)
 Restart-Computer -Force
 ```
 
-After reboot, use the **CyberHawk Sandbox Chrome** shortcut on the Desktop for all investigation browsing. This opens Chrome with the EUD extension loaded and system proxy pointed at mitmweb.
+After reboot, four shortcuts are on your Desktop:
+
+| Shortcut | Purpose |
+|---|---|
+| `START-MITM.bat` | Manually start / restart mitmweb (use if it crashed) |
+| `Clear MITM Flows` | **Clear all captured flows** — run this before every new investigation |
+| `CyberHawk Sandbox Chrome` | Investigation browser (EUD spoof + proxy active) |
+| `mitmweb UI` | Opens Chrome to `http://127.0.0.1:8081` (flow inspector) |
+
+---
+
+## Per-Investigation Session Workflow
+
+**Every single investigation session follows this order — no exceptions:**
+
+```
+1. Click "Clear MITM Flows"         ← wipe flows from the previous session
+2. Click "CyberHawk Sandbox Chrome" ← browse the target URL
+3. Investigate in mitmweb UI         ← http://127.0.0.1:8081  pw: cyberhawk
+4. Click "Clear MITM Flows" again    ← clean up before closing
+```
+
+> **Why clear flows every session?** mitmweb keeps all captured flows in memory across browser restarts. Without clearing, flows from a previous investigation bleed into the next one — you end up with mixed traffic from multiple targets in the same capture.
+
+**mitmweb autostart:** After running `eh-mitm-setup.ps1`, a Windows Task Scheduler job (`mitmweb-autostart`) fires at every logon and starts mitmweb automatically in the background. You do **not** need to click `START-MITM.bat` on a fresh login — only use it if mitmweb crashes mid-session.
 
 ---
 
 ## mitmweb UI
 
-The mitmweb flow inspector is available at `http://127.0.0.1:8081` after mitmweb starts.
+Flow inspector: `http://127.0.0.1:8081` — password: `cyberhawk`
 
-Default web UI password: `cyberhawk`
-
-> **Change this.** To use a different password, edit `$MITM_PASSWORD` in `eh-mitm-setup.ps1` before running, or update the value in `C:\Tools\start-mitm.ps1` and restart the service.
+> **Change the default password** by editing `$MITM_PASSWORD` in `eh-mitm-setup.ps1` before running it, then re-run the script.
 
 ---
 

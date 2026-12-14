@@ -134,10 +134,53 @@ else {
     else     { Write-Warn "mitmweb may not have started" }
 }
 
-# -- Section 7: Desktop shortcuts
-Write-Host "`n-- Section 7: Desktop shortcuts --"
+# -- Section 7: START-MITM.bat (manual restart helper)
+Write-Host "`n-- Section 7: START-MITM.bat --"
+$startBat = @"
+@echo off
+REM CyberHawk -- Start mitmweb + set system proxy
+REM Use this if mitmweb crashed or was not started by the autostart task.
+powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\Tools\start-mitm.ps1"
+"@
+Set-Content -Path "$TOOLS_DIR\START-MITM.bat" -Value $startBat -Encoding UTF8
+Write-Step "Written: $TOOLS_DIR\START-MITM.bat"
+
+# -- Section 8: clear-mitm-flows.bat (run after every investigation session)
+Write-Host "`n-- Section 8: clear-mitm-flows.bat --"
+$clearBat = @"
+@echo off
+REM CyberHawk -- Clear mitmweb flows after each investigation session
+REM Run before starting a new investigation to avoid flow bleed.
+echo [CyberHawk] Clearing mitmweb captured flows...
+curl -s -X DELETE "http://127.0.0.1:$MITM_WEB_PORT/flows" -H "Authorization: Bearer $MITM_PASSWORD" >nul 2>&1
+if %ERRORLEVEL% == 0 (
+    echo [+] Flows cleared successfully.
+) else (
+    echo [!] Failed -- is mitmweb running? Start with START-MITM.bat
+)
+echo.
+pause
+"@
+Set-Content -Path "$TOOLS_DIR\clear-mitm-flows.bat" -Value $clearBat -Encoding UTF8
+Write-Step "Written: $TOOLS_DIR\clear-mitm-flows.bat"
+
+# -- Section 9: Desktop shortcuts
+Write-Host "`n-- Section 9: Desktop shortcuts --"
+$WS = New-Object -ComObject WScript.Shell
+
+# START-MITM shortcut
+$lb = $WS.CreateShortcut("$env:USERPROFILE\Desktop\START-MITM.lnk")
+$lb.TargetPath = "$TOOLS_DIR\START-MITM.bat"
+$lb.Description = "Start mitmweb + set system proxy"; $lb.Save()
+Write-Step "START-MITM.lnk"
+
+# Clear flows shortcut
+$lc = $WS.CreateShortcut("$env:USERPROFILE\Desktop\Clear MITM Flows.lnk")
+$lc.TargetPath = "$TOOLS_DIR\clear-mitm-flows.bat"
+$lc.Description = "Clear mitmweb flows -- run after every investigation session"; $lc.Save()
+Write-Step "Clear MITM Flows.lnk"
+
 if (Test-Path $CHROME_EXE) {
-    $WS = New-Object -ComObject WScript.Shell
     $l1 = $WS.CreateShortcut("$env:USERPROFILE\Desktop\CyberHawk Sandbox Chrome.lnk")
     $l1.TargetPath = $CHROME_EXE; $l1.Arguments = $CHROME_ARGS
     $l1.Description = "CyberHawk EUD Sandbox Chrome -- use for ALL investigation browsing"; $l1.Save()
@@ -146,12 +189,19 @@ if (Test-Path $CHROME_EXE) {
     $l2.TargetPath = $CHROME_EXE; $l2.Arguments = "$CHROME_ARGS http://127.0.0.1:$MITM_WEB_PORT"
     $l2.Description = "mitmweb flow inspector"; $l2.Save()
     Write-Step "mitmweb UI.lnk -> http://127.0.0.1:$MITM_WEB_PORT"
-} else { Write-Warn "Chrome not found -- shortcuts skipped" }
+} else { Write-Warn "Chrome not found -- Chrome shortcuts skipped" }
 
 Write-Host "`n======================================================"
 Write-Done " MITM proxy setup complete"
 Write-Host "  mitmweb UI : http://127.0.0.1:$MITM_WEB_PORT  (password: $MITM_PASSWORD)"
 Write-Host "  Proxy      : 127.0.0.1:$MITM_PORT"
 Write-Host "  Autostart  : Task '$TASK_NAME' fires at every logon"
-Write-Host "  IMPORTANT  : Always use 'CyberHawk Sandbox Chrome' for investigation browsing"
+Write-Host ""
+Write-Host "  Desktop shortcuts created:"
+Write-Host "    START-MITM.bat          -- manual start / restart mitmweb"
+Write-Host "    Clear MITM Flows.lnk    -- clear flows after EVERY session"
+Write-Host "    CyberHawk Sandbox Chrome -- investigation browser"
+Write-Host "    mitmweb UI              -- flow inspector at :$MITM_WEB_PORT"
+Write-Host ""
+Write-Host "  IMPORTANT: Run 'Clear MITM Flows' before each new investigation"
 Write-Host "======================================================"
