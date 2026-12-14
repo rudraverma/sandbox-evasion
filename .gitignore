@@ -1,0 +1,21 @@
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# PowerShell
+*.ps1xml
+
+# Env / secrets
+.env
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Editor artifacts
+*.swp
+*~
+.vscode/
+.idea/

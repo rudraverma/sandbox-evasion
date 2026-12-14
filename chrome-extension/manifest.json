@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "EH EUD Spoof",
+  "version": "1.2",
+  "description": "CyberHawk EUD fingerprint normaliser — v1.2",
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["spoof.js"],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ]
+}
