@@ -1,8 +1,15 @@
-# CyberHawk EH MITM Proxy Setup v1.1
+# CyberHawk EH MITM Proxy Setup v1.2
 # Run as Administrator. One-shot setup for any Windows VM.
 # Steps: mitmproxy install check, CA cert import, fixed start-mitm.ps1,
 #        Task Scheduler autostart, system proxy, Desktop shortcuts.
-# Author: CyberHawk Threat Intel -- Rudra Verma -- 2026-12-14
+# Author: CyberHawk Threat Intel -- Rudra Verma -- 2026-12-27
+#
+# EUD-FIDELITY CAVEAT: routing the investigation browser through mitmproxy means the
+# target site sees mitmproxy's TLS (its JA4/JA3), NOT Chrome's. That is an EUD tell for
+# TLS-fingerprinting kits. Use mitmproxy for convenient capture during manual triage, but
+# for the highest-fidelity visit capture over CDP (Network domain + NetLog) and let Chrome
+# speak TLS directly. (Chrome's JA4 is identical on Windows and Linux, so TLS is not an OS
+# discriminator - but mitmproxy's own JA4 is not Chrome's at all.)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'SilentlyContinue'
@@ -16,7 +23,9 @@ $TOOLS_DIR     = "C:\Tools"
 $START_SCRIPT  = "$TOOLS_DIR\start-mitm.ps1"
 $TASK_NAME     = "mitmweb-autostart"
 $CHROME_EXE    = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-$CHROME_ARGS   = '--load-extension="C:\Tools\eh-eud-ext" --disable-extensions-except="C:\Tools\eh-eud-ext" --disable-blink-features=AutomationControlled --no-first-run --no-default-browser-check'
+# NOTE: --load-extension is ignored by branded Chrome 137+ (so it would NOT load the extension).
+# Load the EUD extension via dev-mode "Load unpacked" in a persistent profile instead (see README).
+$CHROME_ARGS   = '--disable-blink-features=AutomationControlled --no-first-run --no-default-browser-check'
 $PROXY_REG     = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 
 function Write-Step  { param($msg) Write-Host "[+] $msg" -ForegroundColor Cyan   }

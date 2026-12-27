@@ -19,3 +19,6 @@ $RECYCLE.BIN/
 *~
 .vscode/
 .idea/
+
+# Host-specific change log (contains internal IP/hostname — never publish)
+CHANGES-sandbox-vm.md

@@ -25,9 +25,11 @@ A two-script toolkit for hardening Windows investigation sandboxes against finge
 
 | Script | Purpose |
 |---|---|
-| `eh-sandbox-evasion.ps1` | VM artifact removal + Chrome EUD extension deploy |
+| `eh-sandbox-evasion.ps1` | Timezone→egress, desktop OS identity, VBox+VMware artifact removal, EUD extension deploy |
 | `eh-mitm-setup.ps1` | mitmproxy 12.2.3 install + CA trust + autostart |
-| `chrome-extension/` | Standalone MV3 extension source for `spoof.js` v1.2 |
+| `chrome-extension/` | Standalone MV3 extension source for `spoof.js` **v2.0** (no-op on genuine Windows) |
+
+> **Measured results:** see [`MEASURED-RESULTS.md`](MEASURED-RESULTS.md) for the before/after 8-context fidelity-gate table from a real VMware Windows VM. Headline: after this toolkit runs, the **only** remaining gate failure is the **software GPU** — a hypervisor/hardware wall, not something a script can honestly fix.
 
 ---
 
@@ -37,11 +39,12 @@ A two-script toolkit for hardening Windows investigation sandboxes against finge
 
 | Section | What it covers |
 |---|---|
-| Registry cleanup | Removes `HKLM:\SOFTWARE\Oracle`, `VirtualBox Guest Additions`, WOW6432Node mirrors |
-| Service masking | Renames VirtualBox service `DisplayName` values to look like Windows components |
+| **Timezone → egress** | `Set-TimeZone` to the egress country (`-EgressTimeZone`). A clock that disagrees with the egress IP is an instant tell — this is the single biggest, cheapest fidelity win |
+| OS identity | Desktop `ProductName`/`EditionID` (removes "Server 20xx Evaluation"), generic `RegisteredOwner`, consumer `DESKTOP-XXXXXXX` hostname |
+| Registry cleanup | Removes `HKLM:\SOFTWARE\Oracle`, `VirtualBox Guest Additions`, **and `VMware, Inc.`** keys + WOW6432Node mirrors |
+| Service masking | Renames VirtualBox **and VMware** service `DisplayName` values to look like Windows components (never disables the display/guest drivers) |
 | OEM identity | Patches BIOS registry + OEMInformation to present as Dell Inspiron 15 3570 |
-| OS identity | Sets `RegisteredOwner` to a generic name; generates a consumer-style `DESKTOP-XXXXXXX` hostname |
-| Chrome extension | Deploys `spoof.js` v1.2 + `manifest.json` to `C:\Tools\eh-eud-ext\`, creates Desktop shortcut |
+| Chrome extension | Deploys `chrome-extension/` (`spoof.js` **v2.0**) to `C:\Tools\eh-eud-ext\`, creates Desktop shortcut |
 
 ### `eh-mitm-setup.ps1` (run second)
 
@@ -54,28 +57,55 @@ A two-script toolkit for hardening Windows investigation sandboxes against finge
 | System proxy | Sets `127.0.0.1:8080` as the system HTTPS proxy with bypass for localhost |
 | Shortcuts | Creates `CyberHawk Sandbox Chrome.lnk` and `mitmweb UI.lnk` on the Desktop |
 
-### Chrome Extension — `spoof.js` v1.2
+### Chrome Extension — `spoof.js` **v2.0** (philosophy change)
 
-Patches 15 browser APIs at `document_start` in the `MAIN` world (before any page script runs). Injected into all frames including iframes (`all_frames: true`).
+**On a genuine Windows host, do NOT spoof genuine signals.** Chrome already reports the
+real `navigator.platform`, cores, UA, fonts, canvas, audio, timezone, `window.chrome`, and
+plugins. v1.x wrapped those natives and forced fake values — which was both **inert** (branded
+Chrome 137+ ignores `--load-extension`, so it never ran) **and harmful** (if forced to load it
+added 100+ detector tells: non-native function source, enumerable own-properties on `navigator`,
+per-call-random canvas/audio noise, a timezone that contradicted the clock, and 8 cores on a
+2‑vCPU VM). Measured against an 8-context fingerprint gate, v1.x scored **100+ failures** when run.
 
-| # | API patched | Technique |
+**v2.0 defaults to a NO-OP:** it only strips automation artifacts (`cdc_`/`$cdc_`, `__pw*`) and
+otherwise leaves the page untouched. The environment is fixed at the OS/hypervisor layer
+(timezone, GPU, identity) — not with in-page JS.
+
+A set of **correctly-implemented** override primitives is provided but **OFF by default**
+(`CH_SPOOF.*`). When enabled they are shaped to survive a native-code / own-property /
+deterministic-noise audit (Proxy-wrapped natives keep `[native code]` toString and `.name`;
+canvas/audio noise is seeded **per-session, not per-call**). Even so, overriding `navigator`
+getters or the WebGL string remains detectable (workers keep the real value; WebGPU + rendered
+pixels reveal a software GPU) — so treat overrides as a last resort and prefer a real EUD.
+
+> **Worker limit:** a `MAIN`-world content script cannot reach dedicated/shared/service workers.
+> Any override applies to the page/iframes only; workers keep the genuine value, so an override
+> *creates* a page-vs-worker contradiction. This is why the v3 pipeline drives via CDP instead.
+
+**What v2.0 removed from v1.x** (each was a measured tell on genuine Windows): WebGL/plugins/
+screen/connection/`window.chrome`/UA/`performance.now`/`Intl` timezone overrides, the
+`navigator.webdriver` redefine (already `false`; redefining it makes the getter non-native), and
+per-call-random canvas/audio noise.
+
+### Loading the extension on Chrome 159 (`--load-extension` is dead)
+
+`--load-extension` is **ignored by branded Chrome 137+**. Measured on Chrome 159:
+
+| Method | Works? | Notes |
 |---|---|---|
-| 1 | `navigator.webdriver` | Delete + redefine on `Navigator.prototype` (defeats fp-collect prototype-getter detection) |
-| 2 | CDP artifacts (`cdc_`, `$cdc_`) | Enumerate + delete from `window` |
-| 3 | WebGL renderer | `getParameter` override → Intel Inc. / Intel UHD 620 |
-| 4 | `navigator.plugins` | Inject 5 PDF plugins if list is empty |
-| 5 | Navigator identity | `languages`, `platform`, `hardwareConcurrency`, `deviceMemory` |
-| 6 | Screen geometry | `screen.*`, `window.outer*`, `devicePixelRatio` |
-| 6a | `window.screenX/Y` | Patch on `Window.prototype` — Chrome marks the instance property non-configurable |
-| 7 | Permissions API | Spoof `notifications` → `'default'` |
-| 8 | `navigator.userActivation` | `hasBeenActive` + `isActive` → `true` |
-| 9 | `window.chrome` | Inject realistic stub if absent |
-| 10 | `navigator.connection` | Inject ethernet/4g stub if absent |
-| 11 | User-Agent | Strip `HeadlessChrome` label (headless mode only) |
-| 12 | Canvas fingerprint | XOR 1 bit in toDataURL + getImageData on small canvases |
-| 13 | AudioBuffer | ±0.0001 noise on getChannelData |
-| 14 | `performance.now()` | ±0.005% random jitter |
-| 15 | `Intl.DateTimeFormat` | Force `America/New_York` when no `timeZone` set |
+| `--load-extension` flag | ❌ | Silently ignored on branded builds since Chrome 137 |
+| Policy `ExtensionInstallForcelist` (local `.crx`, `file://` or `http://localhost` update URL) | ❌ (unmanaged) | **Measured:** ignored by unmanaged Chrome; needs CBCM/domain enrollment + an **HTTPS**-hosted update manifest |
+| **Dev-mode "Load unpacked" in a persistent profile** | ✅ | `chrome://extensions` → Developer mode → Load unpacked → `C:\Tools\eh-eud-ext`. Persists in that profile. **Recommended for the manual analyst workflow.** |
+
+### GPU — the hard wall (read before expecting a PASS)
+
+On a VMware VM, Chrome reports WebGL renderer **"Microsoft Basic Render Driver" (software WARP)**
+because the paravirtual **VMware SVGA 3D** adapter gives Chrome's ANGLE no usable Direct3D path.
+`--ignore-gpu-blocklist` does **not** change this (measured — WebGPU still reports `warp`). A
+JS/extension rename of the WebGL string is **detectable** (workers + WebGPU + rendered pixels
+disagree with the claim) and is deliberately off by default. **The only real fix is a real GPU:**
+hypervisor GPU passthrough / vGPU, or a small physical Windows PC. Expect the fidelity gate to
+FAIL on GPU alone until the VM has a real GPU.
 
 ---
 
@@ -161,6 +191,7 @@ Both scripts are safe to re-run. Registry keys that already have the target valu
 
 | Version | Date | Changes |
 |---|---|---|
+| **v2.0** | 2026-12-27 | **Philosophy change — no-op on genuine Windows.** `eh-sandbox-evasion.ps1`: added timezone→egress, desktop OS identity (ProductName/EditionID), VMware artifact+service masking; deploys extension from `chrome-extension/`. `spoof.js` v2.0: removed every genuine-signal override (they were measured tells), kept only automation-artifact stripping; added correctly-shaped, off-by-default override primitives (Proxy-wrapped natives, deterministic per-session noise). Documented the dead `--load-extension`, the measured force-install limits, and the GPU hard wall. Added `MEASURED-RESULTS.md`. |
 | v1.2 | 2026-12-14 | `Navigator.prototype.webdriver` delete+redefine (defeats fp-collect); `Window.prototype.screenX/Y/Left/Top` patch; `all_frames: true` in manifest |
 | v1.1 | 2026-12-14 | Instance-level webdriver patch; mitmweb autostart via Task Scheduler; Chrome opens with EUD extension flags |
 | v1.0 | 2026-12 | Initial release: VBox registry cleanup, service masking, OEM identity, basic Chrome extension |

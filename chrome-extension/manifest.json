@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "EH EUD Spoof",
-  "version": "1.2",
-  "description": "CyberHawk EUD fingerprint normaliser — v1.2",
+  "name": "EH EUD Normaliser",
+  "version": "2.0",
+  "description": "CyberHawk EUD normaliser — no-op on genuine Windows; strips automation artifacts; optional, correctly-shaped overrides for non-genuine environments (off by default).",
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
